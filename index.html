@@ -733,14 +733,31 @@
       color: var(--accent-strong);
     }
     .offline-panel[open] > summary::after { content: "Hide"; }
-    .offline-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
-      border-top: 1px solid var(--line);
+    .offline-body { padding: 20px 24px 24px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    .offline-wifi {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid rgba(232, 168, 92, 0.25);
+      border-radius: 10px;
+      background: rgba(232, 168, 92, 0.06);
+      color: var(--text-2);
     }
-    .pair-pane { min-width: 0; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
-    .pair-pane + .pair-pane { border-left: 1px solid var(--line); }
-    .pair-pane h2 {
+    .offline-steps { width: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .offline-steps li {
+      padding: 4px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 18px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .offline-steps li[aria-current="step"] { border-color: rgba(232, 168, 92, 0.65); background: rgba(232, 168, 92, 0.1); color: var(--text); }
+    .offline-steps li.is-done { border-color: var(--line-strong); color: var(--text-2); }
+    .offline-step { width: 100%; max-width: 420px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+    .offline-step[hidden] { display: none; }
+    .offline-step h2, .step-heading {
       margin: 0;
       font-family: var(--font-display);
       font-size: 22px;
@@ -748,21 +765,35 @@
       font-weight: 500;
       letter-spacing: -0.01em;
     }
-    .pair-pane .eyebrow { margin-bottom: -8px; }
-    .share-row { display: flex; align-items: flex-start; gap: 18px; }
+    .offline-step .eyebrow, .offline-join-body .eyebrow, #joinStepAnswer .eyebrow { margin-bottom: 0; }
+    .offline-step .hint { max-width: 46ch; }
+    .offline-step .status-line, .offline-step .form-error { margin-top: 0; }
+    .offline-step .form-error, .offline-step .answer-accepted { width: 100%; text-align: left; }
+    .offline-step .code-box { text-align: left; }
+    .offline-actions { width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+    .offline-actions .btn { flex: 1 1 140px; }
+    .btn-wide { width: 100%; }
+    .offline-form { width: 100%; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+    .offline-form .input-label { margin-bottom: 0; }
+    .code-fallback { width: 100%; text-align: left; }
+    .code-fallback > summary { cursor: pointer; font-size: 13px; line-height: 20px; color: var(--accent-strong); }
+    .code-fallback[open] > summary { margin-bottom: 4px; }
+    .code-fallback .input-label { margin: 8px 0 6px; }
+    .code-fallback .code-box { min-height: 76px; }
     .qr-frame {
       position: relative;
-      width: 280px;
-      height: 280px;
+      width: min(320px, 100%);
+      aspect-ratio: 1 / 1;
+      height: auto;
       flex: none;
       padding: 0;
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
-      background: #fbf7ef;
+      background: #ffffff;
       border-radius: var(--radius-md);
-      box-shadow: 0 16px 30px -20px rgba(0, 0, 0, 0.9);
+      box-shadow: 0 16px 30px -20px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.08);
     }
     .qr-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
     .qr-frame.is-placeholder {
@@ -778,7 +809,6 @@
     }
     .qr-frame.is-placeholder img { display: none; }
     .qr-frame.is-placeholder::after { content: attr(data-placeholder); }
-    .share-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
     .code-box {
       display: block;
       width: 100%;
@@ -914,8 +944,15 @@
       color: var(--accent-strong);
     }
     .offline-join[open] > summary::after { content: "Hide"; }
-    .offline-join-body { padding-top: 14px; }
+    .offline-join-body { padding-top: 14px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
     .offline-join-body .dialog-copy { margin-bottom: 14px; }
+    .offline-join-body .form-error { width: 100%; }
+    #joinStepOffer.offline-open #pinEntry,
+    #joinStepOffer:has(#offlineJoin[open]) #pinEntry { display: none; }
+    #joinStepAnswer { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    #joinStepAnswer[hidden] { display: none; }
+    #joinStepAnswer .offline-step .guest-wait { margin-top: 4px; }
+    #joinStepAnswer .guest-note { margin-top: 0; padding-left: 18px; }
     .guest-wait { margin: 18px 0 0; }
     .guest-note { margin-top: 6px; padding-left: 18px; }
 
@@ -974,19 +1011,14 @@
     @media (max-width: 900px) {
       .transfer-grid { grid-template-columns: 1fr; gap: 16px; }
       .received-list { max-height: 360px; }
-      .offline-grid { grid-template-columns: 1fr; }
-      .offline-grid > .pair-pane + .pair-pane { border-left: 0; border-top: 1px solid var(--line); }
     }
     @media (max-width: 600px) {
       .dialog-actions .push-left { flex: 1 1 100%; margin-right: 0; }
-      .pair-pane, .pin-panel { padding: 20px 16px; }
+      .pin-panel { padding: 20px 16px; }
+      .offline-body { padding: 18px 16px 20px; }
       .offline-panel > summary { padding: 16px; }
       .verify-panel { padding: 28px 16px; }
       .verify-actions .btn { flex: 1 1 100%; }
-    }
-    @media (max-width: 560px) {
-      .share-row { flex-direction: column; align-items: center; }
-      .share-col { width: 100%; }
     }
     @media (max-width: 860px) {
       .app { padding: 0 20px; }
@@ -1029,7 +1061,7 @@
     }
     @media (max-width: 340px) {
       .app { padding: 0 8px; }
-      .pair-pane { padding: 16px 8px; }
+      .offline-body { padding: 14px 8px 16px; }
       .dialog { width: calc(100vw - 8px); }
       .dialog-form { padding: 16px 8px; }
     }
@@ -1166,40 +1198,55 @@
 
         <details id="offlinePair" class="pair-panel offline-panel">
           <summary>Offline pairing</summary>
-          <div class="offline-grid">
-            <div id="offerPane" class="pair-pane">
-              <span class="eyebrow">Step 1 · Share the offer</span>
-              <h2>Show this to the other device</h2>
-              <div class="share-row">
-                <div id="offerQrFrame" class="qr-frame is-placeholder" data-placeholder="Preparing QR…">
-                  <img id="offerQr" alt="Offer QR code" hidden>
-                </div>
-                <div class="share-col">
-                  <label class="input-label" for="offerCode">Offer code</label>
-                  <textarea id="offerCode" class="code-box" rows="4" readonly spellcheck="false"></textarea>
-                  <button id="copyOfferBtn" class="btn btn-secondary" type="button" disabled>Copy code</button>
-                </div>
+          <div class="offline-body">
+            <p class="offline-wifi hint">Both devices must be on the same Wi-Fi or hotspot. Offline pairing never uses the internet.</p>
+            <ol id="hostOfflineSteps" class="offline-steps" aria-label="Offline pairing progress">
+              <li data-step="1" aria-current="step">1 · Show code</li>
+              <li data-step="2">2 · Scan answer</li>
+              <li data-step="3">3 · Connect</li>
+            </ol>
+
+            <div id="offerPane" class="offline-step">
+              <span class="eyebrow">Step 1 of 3 · On the other device, choose Join connection → Offline pairing</span>
+              <h2>Show this QR to the other device</h2>
+              <div id="offerQrFrame" class="qr-frame is-placeholder" data-placeholder="Preparing QR…">
+                <img id="offerQr" alt="Offer QR code" hidden>
               </div>
-              <p class="hint">On the other device, choose Join connection, open Offline pairing, then scan this QR or paste the code.</p>
+              <div class="offline-actions">
+                <button id="copyOfferBtn" class="btn btn-secondary" type="button" disabled>Copy code</button>
+                <button id="shareOfferBtn" class="btn btn-secondary" type="button" disabled>Share code</button>
+              </div>
+              <details class="code-fallback">
+                <summary>Show offer code instead</summary>
+                <label class="input-label" for="offerCode">Offer code</label>
+                <textarea id="offerCode" class="code-box" rows="4" readonly spellcheck="false"></textarea>
+              </details>
+              <button id="nextOfflineBtn" class="btn btn-primary btn-wide" type="button" disabled>Next: scan their answer</button>
             </div>
 
-            <div id="answerPane" class="pair-pane">
-              <span class="eyebrow">Step 2 · Enter the answer</span>
-              <h2>Finish the handshake</h2>
-              <form id="answerForm" novalidate>
-                <label class="input-label" for="answerInput">Answer code from the other device</label>
+            <div id="answerPane" class="offline-step" hidden>
+              <span class="eyebrow">Step 2 of 3 · The other device now shows an answer QR</span>
+              <h2>Scan the answer code</h2>
+              <button id="scanAnswerBtn" class="btn btn-primary btn-wide" type="button" disabled>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h1.6l1.2-2h6.4l1.2 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
+                <span>Scan answer QR</span>
+              </button>
+              <button id="pasteAnswerBtn" class="btn btn-secondary btn-wide" type="button" disabled>Paste code</button>
+              <form id="answerForm" class="offline-form" novalidate>
+                <label class="input-label" for="answerInput">Or paste the answer code here</label>
                 <textarea id="answerInput" class="code-box" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Paste the answer code here" disabled></textarea>
                 <p id="answerError" class="form-error" role="alert" hidden></p>
-                <p id="answerAccepted" class="hint answer-accepted" hidden>Answer accepted. The direct link is coming up — keep both screens awake.</p>
-                <div id="answerActions" class="pair-actions">
-                  <button id="scanAnswerBtn" class="btn btn-secondary" type="button" disabled>
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h1.6l1.2-2h6.4l1.2 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
-                    <span>Scan answer QR</span>
-                  </button>
-                  <button id="connectBtn" class="btn btn-primary" type="submit" disabled>Connect</button>
-                </div>
+                <button id="connectBtn" class="btn btn-secondary btn-wide" type="submit" disabled>Connect</button>
               </form>
-              <p class="hint">Scan the answer QR shown on the other device, or paste its code.</p>
+              <button id="backToOfferBtn" class="text-btn" type="button">Show my QR again</button>
+            </div>
+
+            <div id="hostConnectPane" class="offline-step" hidden>
+              <span class="eyebrow">Step 3 of 3 · Almost there</span>
+              <h2>Linking the two devices…</h2>
+              <p id="answerAccepted" class="hint answer-accepted">Answer accepted. Bringing up the direct link — keep both screens awake.</p>
+              <p id="offlineHostError" class="form-error" role="alert" hidden></p>
+              <button id="offlineHostRestartBtn" class="btn btn-primary btn-wide" type="button" hidden>Start again</button>
             </div>
           </div>
         </details>
@@ -1273,31 +1320,41 @@
 
       <form id="joinForm" novalidate>
         <div id="joinStepOffer">
-          <p class="dialog-copy">Enter the 6-digit PIN shown on the other device. It connects automatically after the 6th digit.</p>
-          <label class="input-label" for="pinInput">Connection PIN</label>
-          <input id="pinInput" class="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" placeholder="••••••" aria-describedby="pinError">
-          <p id="pinError" class="form-error" role="alert" hidden></p>
-          <p id="pinConnecting" class="status-line guest-wait" data-tone="waiting" hidden>
-            <span class="status-dot" aria-hidden="true"></span>
-            <span id="pinConnectingText">Checking PIN…</span>
-          </p>
-          <div id="pinRetryActions" class="dialog-actions" hidden>
-            <button id="pinRetryBtn" class="btn btn-secondary push-left" type="button">Retry</button>
+          <div id="pinEntry">
+            <p class="dialog-copy">Enter the 6-digit PIN shown on the other device. It connects automatically after the 6th digit.</p>
+            <label class="input-label" for="pinInput">Connection PIN</label>
+            <input id="pinInput" class="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" placeholder="••••••" aria-describedby="pinError">
+            <p id="pinError" class="form-error" role="alert" hidden></p>
+            <p id="pinConnecting" class="status-line guest-wait" data-tone="waiting" hidden>
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="pinConnectingText">Checking PIN…</span>
+            </p>
+            <div id="pinRetryActions" class="dialog-actions" hidden>
+              <button id="pinRetryBtn" class="btn btn-secondary push-left" type="button">Retry</button>
+            </div>
           </div>
           <details id="offlineJoin" class="offline-join">
             <summary>Offline pairing</summary>
             <div class="offline-join-body">
-              <p class="dialog-copy">Paste the offer code from the device that created the connection, or scan its QR code.</p>
-              <label class="input-label" for="offerInput">Offer code</label>
-              <textarea id="offerInput" class="code-box" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="FD2…" aria-describedby="joinError"></textarea>
-              <p id="joinError" class="form-error" role="alert" hidden></p>
-              <div class="dialog-actions">
-                <button id="scanOfferBtn" class="btn btn-secondary push-left" type="button">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h1.6l1.2-2h6.4l1.2 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
-                  <span>Scan offer QR</span>
-                </button>
-                <button id="submitJoin" class="btn btn-primary" type="submit">Join</button>
+              <p class="offline-wifi hint">Both devices must be on the same Wi-Fi or hotspot. Offline pairing never uses the internet.</p>
+              <ol id="guestOfflineSteps" class="offline-steps" aria-label="Offline pairing progress">
+                <li data-step="1" aria-current="step">1 · Scan offer</li>
+                <li data-step="2">2 · Show answer</li>
+                <li data-step="3">3 · Connect</li>
+              </ol>
+              <span class="eyebrow">Step 1 of 3 · On the device that created the connection, open Offline pairing</span>
+              <h2 class="step-heading">Scan the QR on the other device</h2>
+              <button id="scanOfferBtn" class="btn btn-primary btn-wide" type="button">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h1.6l1.2-2h6.4l1.2 2H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
+                <span>Scan offer QR</span>
+              </button>
+              <button id="pasteOfferBtn" class="btn btn-secondary btn-wide" type="button">Paste offer code</button>
+              <div class="offline-form">
+                <label class="input-label" for="offerInput">Or enter the offer code</label>
+                <textarea id="offerInput" class="code-box" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="FD2…" aria-describedby="joinError"></textarea>
+                <button id="submitJoin" class="btn btn-secondary btn-wide" type="submit">Connect with code</button>
               </div>
+              <p id="joinError" class="form-error" role="alert" hidden></p>
             </div>
           </details>
           <div class="dialog-actions">
@@ -1306,25 +1363,36 @@
         </div>
 
         <div id="joinStepAnswer" hidden>
-          <p class="dialog-copy">On the other device, paste this answer code or scan the QR. Keep this screen open until it connects.</p>
-          <div class="share-row">
+          <ol id="guestAnswerSteps" class="offline-steps" aria-label="Offline pairing progress">
+            <li data-step="1">1 · Scan offer</li>
+            <li data-step="2" aria-current="step">2 · Show answer</li>
+            <li data-step="3">3 · Connect</li>
+          </ol>
+          <div class="offline-step">
+            <span class="eyebrow">Step 2 of 3 · On the other device, tap Next: scan their answer</span>
+            <h2>Show this QR to the other device</h2>
+            <p class="hint">Scan this code with the other device, or use Copy/Share and send it. Keep this screen open until it connects.</p>
             <div id="guestQrFrame" class="qr-frame is-placeholder" data-placeholder="Preparing QR…">
               <img id="answerQr" alt="Answer QR code" hidden>
             </div>
-            <div class="share-col">
+            <div class="offline-actions">
+              <button id="copyAnswerBtn" class="btn btn-secondary" type="button" disabled>Copy code</button>
+              <button id="shareAnswerBtn" class="btn btn-secondary" type="button" disabled>Share code</button>
+            </div>
+            <details class="code-fallback">
+              <summary>Show answer code instead</summary>
               <label class="input-label" for="answerCode">Answer code</label>
               <textarea id="answerCode" class="code-box" rows="4" readonly spellcheck="false"></textarea>
-              <button id="copyAnswerBtn" class="btn btn-secondary" type="button">Copy answer code</button>
-            </div>
+            </details>
+            <p id="guestWait" class="status-line guest-wait" data-tone="waiting">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="guestWaitText">Preparing your answer…</span>
+            </p>
+            <p id="guestWaitNote" class="hint guest-note">Gathering network details…</p>
+            <p id="joinStepError" class="form-error" role="alert" hidden></p>
           </div>
-          <p id="guestWait" class="status-line guest-wait" data-tone="waiting">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span id="guestWaitText">Connecting…</span>
-          </p>
-          <p id="guestWaitNote" class="hint guest-note">Gathering network details…</p>
-          <p id="joinStepError" class="form-error" role="alert" hidden></p>
           <div class="dialog-actions">
-            <button id="startOverJoin" class="btn btn-secondary push-left" type="button">Start over</button>
+            <button id="startOverJoin" class="btn btn-secondary push-left" type="button">Start again</button>
             <button id="closeAnswerJoin" class="btn btn-quiet" type="button">Cancel</button>
           </div>
         </div>
@@ -1380,9 +1448,11 @@
       const MAX_INCOMING_TEXT = 200000;
       const MAX_FILE_BYTES = 4 * 1024 * 1024 * 1024;
       // Replace this with your deployed Worker URL. Tests override it before the page script runs.
-      const SERVER_URL = (window.FILE_DROP_SERVER_URL || 'https://file-drop-pairing.YOUR-SUBDOMAIN.workers.dev').replace(/\/+$/, '');
+      const SERVER_URL = (window.FILE_DROP_SERVER_URL || 'https://file-drop-pairing.file-drop-worker.workers.dev').replace(/\/+$/, '');
       const SERVER_TIMEOUT_MS = 8000;
       const PIN_POLL_MS = 1200;
+      // Tests override this before the page script runs.
+      const OFFLINE_CONNECT_TIMEOUT_MS = Number(window.FILE_DROP_OFFLINE_TIMEOUT_MS) > 0 ? Number(window.FILE_DROP_OFFLINE_TIMEOUT_MS) : 20000;
       const ICON_ATTRS = 'class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
       const ICONS = {
         x: `<svg ${ICON_ATTRS}><path d="M6 6l12 12M18 6 6 18"/></svg>`,
@@ -1404,9 +1474,13 @@
         pairPanel: $('pairPanel'), pinPane: $('pinPane'), pinDisplay: $('pinDisplay'), pinTimer: $('pinTimer'), pinStatus: $('pinStatus'),
         pinStatusText: $('pinStatusText'), hostPinError: $('hostPinError'), pinErrorActions: $('pinErrorActions'),
         retryPinBtn: $('retryPinBtn'), offlinePair: $('offlinePair'),
+        hostOfflineSteps: $('hostOfflineSteps'), offerPane: $('offerPane'), answerPane: $('answerPane'),
+        hostConnectPane: $('hostConnectPane'), offlineHostError: $('offlineHostError'),
+        offlineHostRestartBtn: $('offlineHostRestartBtn'), nextOfflineBtn: $('nextOfflineBtn'),
+        backToOfferBtn: $('backToOfferBtn'), pasteAnswerBtn: $('pasteAnswerBtn'),
         offerQrFrame: $('offerQrFrame'), offerQr: $('offerQr'), offerCode: $('offerCode'),
-        copyOfferBtn: $('copyOfferBtn'), answerForm: $('answerForm'), answerInput: $('answerInput'),
-        answerError: $('answerError'), answerAccepted: $('answerAccepted'), answerActions: $('answerActions'),
+        copyOfferBtn: $('copyOfferBtn'), shareOfferBtn: $('shareOfferBtn'), answerForm: $('answerForm'), answerInput: $('answerInput'),
+        answerError: $('answerError'), answerAccepted: $('answerAccepted'),
         scanAnswerBtn: $('scanAnswerBtn'), connectBtn: $('connectBtn'),
         transferGrid: $('transferGrid'), pendingMeta: $('pendingMeta'), dropZone: $('dropZone'),
         fileInput: $('fileInput'), pendingList: $('pendingList'), messageInput: $('messageInput'),
@@ -1416,10 +1490,11 @@
         joinStepAnswer: $('joinStepAnswer'), closeJoin: $('closeJoin'),
         pinInput: $('pinInput'), pinError: $('pinError'), pinConnecting: $('pinConnecting'),
         pinConnectingText: $('pinConnectingText'), pinRetryActions: $('pinRetryActions'), pinRetryBtn: $('pinRetryBtn'),
-        offlineJoin: $('offlineJoin'), offerInput: $('offerInput'),
+        offlineJoin: $('offlineJoin'), offerInput: $('offerInput'), guestOfflineSteps: $('guestOfflineSteps'),
+        guestAnswerSteps: $('guestAnswerSteps'), pasteOfferBtn: $('pasteOfferBtn'),
         joinError: $('joinError'), scanOfferBtn: $('scanOfferBtn'), cancelJoin: $('cancelJoin'), submitJoin: $('submitJoin'),
         guestQrFrame: $('guestQrFrame'), answerQr: $('answerQr'), answerCode: $('answerCode'),
-        copyAnswerBtn: $('copyAnswerBtn'), guestWait: $('guestWait'), guestWaitText: $('guestWaitText'),
+        copyAnswerBtn: $('copyAnswerBtn'), shareAnswerBtn: $('shareAnswerBtn'), guestWait: $('guestWait'), guestWaitText: $('guestWaitText'),
         guestWaitNote: $('guestWaitNote'), joinStepError: $('joinStepError'), startOverJoin: $('startOverJoin'),
         closeAnswerJoin: $('closeAnswerJoin'),
         scanDialog: $('scanDialog'), scanHeading: $('scanHeading'), scanHelp: $('scanHelp'), scanStage: $('scanStage'),
@@ -1986,6 +2061,7 @@
           role, pc, dc: null, offerCode: '', answerCode: '',
           live: false, everConnected: false, finished: false, leaving: false, answerApplied: false, dcClosed: false,
           verified: false, verifyLocal: false, verifyRemote: false, verifyFailed: false, checkNumber: '', pin: null,
+          offline: false, connectTimer: 0,
         };
         pc.addEventListener('connectionstatechange', () => { if (session === s) applyConnState(); });
         pc.addEventListener('datachannel', (event) => { if (session === s) bindChannel(s, event.channel); });
@@ -2003,9 +2079,56 @@
       }
 
       function teardown(s) {
+        clearOfflineTimer(s);
         stopHostPin(s);
         try { if (s.dc && s.dc.readyState !== 'closed') s.dc.close(); } catch (error) { /* already closed */ }
         try { s.pc.close(); } catch (error) { /* already closed */ }
+      }
+
+      function clearOfflineTimer(s) {
+        if (!s) return;
+        clearTimeout(s.connectTimer);
+        s.connectTimer = 0;
+      }
+
+      function startOfflineTimer(s) {
+        if (!s || s.connectTimer) return;
+        s.offline = true;
+        s.connectTimer = setTimeout(() => {
+          s.connectTimer = 0;
+          if (session !== s || s.everConnected || s.finished) return;
+          const seconds = Math.round(OFFLINE_CONNECT_TIMEOUT_MS / 1000);
+          const message = `Timed out after ${seconds} seconds — the other device didn't finish connecting. Make sure both devices are on the same Wi-Fi or hotspot, then tap Start again.`;
+          if (s.role === 'guest') showGuestProblem(message, 'Not connected');
+          else showHostOfflineProblem(s, message);
+        }, OFFLINE_CONNECT_TIMEOUT_MS);
+      }
+
+      function setOfflineSteps(list, current) {
+        if (!list) return;
+        for (const item of list.querySelectorAll('li')) {
+          const n = Number(item.dataset.step);
+          item.classList.toggle('is-done', n < current);
+          if (n === current) item.setAttribute('aria-current', 'step');
+          else item.removeAttribute('aria-current');
+        }
+      }
+
+      function showHostOfflineStep(step) {
+        els.offerPane.hidden = step !== 1;
+        els.answerPane.hidden = step !== 2;
+        els.hostConnectPane.hidden = step !== 3;
+        setOfflineSteps(els.hostOfflineSteps, step);
+      }
+
+      function showHostOfflineProblem(s, message) {
+        if (session !== s) return;
+        clearOfflineTimer(s);
+        showHostOfflineStep(3);
+        els.offlineHostError.textContent = message;
+        els.offlineHostError.hidden = false;
+        els.offlineHostRestartBtn.hidden = false;
+        setTransferStatus(message, 'warn');
       }
 
       function setGuestWait(label, note) {
@@ -2017,10 +2140,10 @@
         els.joinStepError.hidden = true;
       }
 
-      function showGuestProblem(message) {
+      function showGuestProblem(message, title = 'Disconnected') {
         if (els.joinStepAnswer.hidden) return;
         els.guestWait.dataset.tone = 'warn';
-        els.guestWaitText.textContent = 'Disconnected';
+        els.guestWaitText.textContent = title;
         els.guestWaitNote.hidden = true;
         els.joinStepError.textContent = message;
         els.joinStepError.hidden = false;
@@ -2036,6 +2159,7 @@
         const ended = s.finished || s.dcClosed || pcState === 'failed' || pcState === 'closed';
         const wasLive = s.live;
         s.live = live;
+        if (connected || ended) clearOfflineTimer(s);
 
         if (connected) {
           if (!s.everConnected) {
@@ -2066,19 +2190,23 @@
             updateComposer();
             setTransferStatus('Disconnected — the link has ended. Start a new connection to send more.', 'warn');
           } else if (s.role === 'guest') {
-            showGuestProblem('Disconnected — the connection could not be made. Make sure both devices are on the same Wi-Fi, then start over.');
+            showGuestProblem('Disconnected — the connection could not be made. Make sure both devices are on the same Wi-Fi or hotspot, then tap Start again.');
           } else {
             els.leaveLabel.textContent = 'New connection';
             stopHostPin(s);
             els.pinStatus.dataset.tone = 'warn';
-            els.pinStatusText.textContent = 'Connection failed — this PIN is no longer active';
+            els.pinStatusText.textContent = s.offline ? 'Offline connection failed' : 'Connection failed — this PIN is no longer active';
             els.pinTimer.hidden = true;
             els.pinErrorActions.hidden = true;
             els.retryPinBtn.disabled = true;
             els.pinDisplay.textContent = '------';
             clearError(els.hostPinError, null);
             lockHostPairing();
-            setTransferStatus('Disconnected — could not reach the other device. Make sure both devices are on the same Wi-Fi, then start a new connection.', 'warn');
+            if (s.offline) {
+              showHostOfflineProblem(s, "Connection failed — the other device couldn't be reached. Make sure both devices are on the same Wi-Fi or hotspot, then tap Start again.");
+            } else {
+              setTransferStatus('Disconnected — could not reach the other device. Make sure both devices are on the same Wi-Fi, then start a new connection.', 'warn');
+            }
           }
           return;
         }
@@ -2100,8 +2228,8 @@
 
         setConnLine('Connecting', 'waiting');
         if (s.role === 'guest' && !els.joinStepAnswer.hidden) {
-          setGuestWait('Connecting…', s.answerCode
-            ? 'Waiting for the other device to paste or scan the answer. Keep this screen open.'
+          setGuestWait(s.answerCode ? 'Waiting for the other device…' : 'Preparing your answer…', s.answerCode
+            ? 'Keep this screen open. The other device scans this QR (or pastes the code) to finish connecting.'
             : 'Gathering network details…');
         }
       }
@@ -2231,10 +2359,15 @@
 
       /* Host: create offer, accept answer */
       function setHostAnswerEnabled(on) {
+        const ready = on && !!els.offerCode.value;
         els.answerInput.disabled = !on;
         els.scanAnswerBtn.disabled = !on;
+        els.pasteAnswerBtn.disabled = !on;
         els.connectBtn.disabled = !on;
         els.connectBtn.textContent = 'Connect';
+        els.copyOfferBtn.disabled = !ready;
+        els.shareOfferBtn.disabled = !ready;
+        els.nextOfflineBtn.disabled = !ready;
       }
 
       function clearPinTimers(attempt) {
@@ -2332,9 +2465,10 @@
         els.pinStatusText.textContent = 'PIN accepted. Connecting…';
         els.answerInput.value = '';
         clearError(els.answerError, els.answerInput);
-        els.answerInput.hidden = true;
-        els.answerActions.hidden = true;
-        els.answerAccepted.hidden = false;
+        els.offlineHostError.hidden = true;
+        els.offlineHostError.textContent = '';
+        els.offlineHostRestartBtn.hidden = true;
+        showHostOfflineStep(3);
         setTransferStatus('Answer accepted — bringing up the direct link…', 'neutral');
         applyConnState();
       }
@@ -2442,17 +2576,25 @@
         stopHostPin(session);
         els.verifyPanel.hidden = true;
         els.offerCode.value = '';
-        els.copyOfferBtn.disabled = true;
         els.answerInput.value = '';
         els.answerInput.hidden = false;
         els.answerInput.disabled = true;
-        els.answerActions.hidden = false;
-        els.answerAccepted.hidden = true;
+        els.copyOfferBtn.disabled = true;
+        els.shareOfferBtn.disabled = true;
+        els.pasteAnswerBtn.disabled = true;
+        els.scanAnswerBtn.disabled = true;
+        els.connectBtn.disabled = true;
         els.connectBtn.textContent = 'Connect';
+        els.nextOfflineBtn.disabled = true;
+        els.offlineHostError.hidden = true;
+        els.offlineHostError.textContent = '';
+        els.offlineHostRestartBtn.hidden = true;
         clearError(els.answerError, els.answerInput);
-        setHostAnswerEnabled(false);
+        resetActionButton(els.copyOfferBtn, 'Copy code');
+        resetActionButton(els.shareOfferBtn, 'Share code');
         showQrPlaceholder(els.offerQrFrame, 'Preparing QR…');
         els.offlinePair.open = false;
+        showHostOfflineStep(1);
         resetHostPinUi();
         els.pairPanel.hidden = false;
         els.transferGrid.hidden = true;
@@ -2461,13 +2603,14 @@
       function lockHostPairing() {
         els.answerInput.disabled = true;
         els.scanAnswerBtn.disabled = true;
+        els.pasteAnswerBtn.disabled = true;
         els.connectBtn.disabled = true;
         els.connectBtn.textContent = 'Connect';
-        els.answerActions.hidden = true;
-        els.answerAccepted.hidden = true;
         els.copyOfferBtn.disabled = true;
+        els.shareOfferBtn.disabled = true;
+        els.nextOfflineBtn.disabled = true;
         els.retryPinBtn.disabled = true;
-        showError(els.answerError, null, 'This offer is no longer active. Choose New connection to try again.');
+        if (!els.answerPane.hidden) showError(els.answerError, null, 'This offer is no longer active. Choose New connection to try again.');
       }
 
       async function createSession() {
@@ -2526,27 +2669,38 @@
         els.connectBtn.textContent = 'Connecting…';
         try {
           await s.pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp });
-          if (session !== s) return;
-          s.answerApplied = true;
-          stopHostPin(s);
-          els.pinPane.hidden = true;
-          els.pinTimer.hidden = true;
-          els.pinErrorActions.hidden = true;
-          clearError(els.hostPinError, null);
-          els.answerInput.value = '';
-          clearError(els.answerError, els.answerInput);
-          els.answerInput.hidden = true;
-          els.answerActions.hidden = true;
-          els.answerAccepted.hidden = false;
-          setTransferStatus('Answer accepted — bringing up the direct link…', 'neutral');
-          applyConnState();
         } catch (error) {
           if (session !== s) return;
           els.connectBtn.disabled = s.finished;
           els.connectBtn.textContent = 'Connect';
           showError(els.answerError, els.answerInput, "That answer doesn't match this offer. Copy a fresh answer from the other device and try again.");
           els.answerInput.focus();
+          return;
         }
+        if (session !== s) return;
+        s.answerApplied = true;
+        stopHostPin(s);
+        els.pinPane.hidden = true;
+        els.pinTimer.hidden = true;
+        els.pinErrorActions.hidden = true;
+        clearError(els.hostPinError, null);
+        els.answerInput.value = '';
+        clearError(els.answerError, els.answerInput);
+        els.offlineHostError.hidden = true;
+        els.offlineHostError.textContent = '';
+        els.offlineHostRestartBtn.hidden = true;
+        showHostOfflineStep(3);
+        startOfflineTimer(s);
+        setTransferStatus('Answer accepted — bringing up the direct link…', 'neutral');
+        applyConnState();
+      }
+
+      function restartOfflineHost() {
+        const s = session;
+        if (!s || s.role !== 'host') return;
+        leaveSession();
+        createSession();
+        els.offlinePair.open = true;
       }
 
       /* Guest: join with PIN or offline offer */
@@ -2567,16 +2721,22 @@
         els.pinConnectingText.textContent = 'Checking PIN…';
         els.offlineJoin.hidden = false;
         els.offlineJoin.open = false;
+        els.joinStepOffer.classList.remove('offline-open');
         els.cancelJoin.disabled = false;
         clearError(els.joinError, els.offerInput);
         clearError(els.joinStepError, null);
         els.joinStepOffer.hidden = false;
         els.joinStepAnswer.hidden = true;
+        setOfflineSteps(els.guestOfflineSteps, 1);
+        setOfflineSteps(els.guestAnswerSteps, 2);
         els.submitJoin.disabled = false;
-        els.submitJoin.textContent = 'Join';
+        els.submitJoin.textContent = 'Connect with code';
         els.copyAnswerBtn.disabled = true;
+        els.shareAnswerBtn.disabled = true;
+        resetActionButton(els.copyAnswerBtn, 'Copy code');
+        resetActionButton(els.shareAnswerBtn, 'Share code');
         els.guestWait.dataset.tone = 'waiting';
-        els.guestWaitText.textContent = 'Connecting…';
+        els.guestWaitText.textContent = 'Preparing your answer…';
         els.guestWaitNote.textContent = 'Gathering network details…';
         els.guestWaitNote.hidden = false;
         showQrPlaceholder(els.guestQrFrame, 'Preparing QR…');
@@ -2612,7 +2772,11 @@
       function startOverJoin() {
         if (session && session.role === 'guest' && !session.everConnected) endGuestSession();
         resetJoinDialog();
-        requestAnimationFrame(() => els.pinInput.focus());
+        els.offlineJoin.open = true;
+        els.joinStepOffer.classList.add('offline-open');
+        requestAnimationFrame(() => {
+          if (els.joinDialog.open) els.scanOfferBtn.focus({ preventScroll: true });
+        });
       }
 
       function showPinRetry(message, focusInput) {
@@ -2759,12 +2923,12 @@
       }
 
       function onJoinFormSubmit(event) {
-        if (!els.joinStepOffer.hidden && !els.offlineJoin.open) {
-          event.preventDefault();
-          if (els.pinInput.value.length === 6) submitPinJoin();
+        if (!els.joinStepOffer.hidden && els.offlineJoin.open) {
+          submitOffer(event);
           return;
         }
-        submitOffer(event);
+        event.preventDefault();
+        if (els.pinInput.value.length === 6) submitPinJoin();
       }
 
       async function submitOffer(event) {
@@ -2772,7 +2936,7 @@
         if (!supported || session || els.submitJoin.disabled) return;
         els.submitJoin.disabled = true;
         els.submitJoin.textContent = 'Starting…';
-        const restore = () => { els.submitJoin.disabled = false; els.submitJoin.textContent = 'Join'; };
+        const restore = () => { els.submitJoin.disabled = false; els.submitJoin.textContent = 'Connect with code'; };
         let sig;
         try {
           sig = await decodeSignal(els.offerInput.value, 'offer');
@@ -2800,11 +2964,13 @@
         restore();
         els.joinStepOffer.hidden = true;
         els.joinStepAnswer.hidden = false;
+        setOfflineSteps(els.guestAnswerSteps, 2);
         showQrPlaceholder(els.guestQrFrame, 'Preparing QR…');
         els.answerCode.value = '';
         els.copyAnswerBtn.disabled = true;
+        els.shareAnswerBtn.disabled = true;
         els.guestWait.dataset.tone = 'waiting';
-        els.guestWaitText.textContent = 'Connecting…';
+        els.guestWaitText.textContent = 'Preparing your answer…';
         els.guestWaitNote.textContent = 'Gathering network details…';
         els.guestWaitNote.hidden = false;
         els.joinStepError.hidden = true;
@@ -2818,10 +2984,12 @@
           s.answerCode = code;
           els.answerCode.value = code;
           els.copyAnswerBtn.disabled = false;
+          els.shareAnswerBtn.disabled = false;
           renderQr(els.answerQr, code, 'Answer');
+          startOfflineTimer(s);
           applyConnState();
         } catch (error) {
-          if (session === s) showGuestProblem('Could not prepare the answer. Choose Start over and try again.');
+          if (session === s) showGuestProblem('Could not prepare the answer. Tap Start again to retry.');
         }
       }
 
@@ -3279,17 +3447,67 @@
         return copied;
       }
 
+      function resetActionButton(button, label) {
+        clearTimeout(button._timer);
+        delete button.dataset.label;
+        button.textContent = label;
+      }
+
+      function flashButtonLabel(button, label) {
+        if (!button.dataset.label) button.dataset.label = button.textContent;
+        button.textContent = label;
+        clearTimeout(button._timer);
+        button._timer = setTimeout(() => { button.textContent = button.dataset.label; }, 1600);
+      }
+
       async function copyButtonAction(button, value, okMessage, failMessage) {
         const ok = await copyText(value);
         if (!ok) {
           setTransferStatus(failMessage, 'warn');
           return;
         }
-        if (!button.dataset.label) button.dataset.label = button.textContent;
-        button.textContent = 'Copied';
-        clearTimeout(button._timer);
-        button._timer = setTimeout(() => { button.textContent = button.dataset.label; }, 1600);
+        flashButtonLabel(button, 'Copied');
         setTransferStatus(okMessage, 'ok');
+      }
+
+      async function shareButtonAction(button, value, name) {
+        if (typeof navigator.share === 'function') {
+          try {
+            await navigator.share({ title: `File Drop ${name}`, text: String(value) });
+            flashButtonLabel(button, 'Shared');
+            setTransferStatus(`Shared ${name}`, 'ok');
+            return;
+          } catch (error) {
+            if (error && error.name === 'AbortError') return;
+          }
+        }
+        const ok = await copyText(value);
+        if (ok) {
+          flashButtonLabel(button, 'Copied');
+          setTransferStatus(`Sharing isn't available here — copied the ${name} instead`, 'ok');
+        } else {
+          setTransferStatus(`Could not share or copy the ${name} — open the code and copy it manually`, 'warn');
+        }
+      }
+
+      async function pasteIntoCodeBox(area, errorEl, run) {
+        let text = '';
+        try {
+          text = await navigator.clipboard.readText();
+        } catch (error) {
+          showError(errorEl, area, 'Clipboard access was blocked — paste with Ctrl+V (or long-press) in the code box instead.');
+          area.focus();
+          return;
+        }
+        text = String(text || '').trim();
+        if (!text) {
+          showError(errorEl, area, 'The clipboard is empty. Copy the code on the other device first.');
+          area.focus();
+          return;
+        }
+        clearError(errorEl, area);
+        area.value = text;
+        run();
       }
 
       async function pasteFromClipboard() {
@@ -3339,13 +3557,24 @@
         els.answerInput.value = '';
         els.answerInput.hidden = false;
         els.answerInput.disabled = true;
-        els.answerActions.hidden = false;
-        els.answerAccepted.hidden = true;
+        els.scanAnswerBtn.disabled = true;
+        els.pasteAnswerBtn.disabled = true;
+        els.connectBtn.disabled = true;
         els.connectBtn.textContent = 'Connect';
         clearError(els.answerError, els.answerInput);
         showQrPlaceholder(els.offerQrFrame, 'Preparing QR…');
         showQrPlaceholder(els.guestQrFrame, 'Preparing QR…');
         els.copyOfferBtn.disabled = true;
+        els.shareOfferBtn.disabled = true;
+        els.nextOfflineBtn.disabled = true;
+        resetActionButton(els.copyOfferBtn, 'Copy code');
+        resetActionButton(els.shareOfferBtn, 'Share code');
+        resetActionButton(els.copyAnswerBtn, 'Copy code');
+        resetActionButton(els.shareAnswerBtn, 'Share code');
+        els.offlineHostError.hidden = true;
+        els.offlineHostError.textContent = '';
+        els.offlineHostRestartBtn.hidden = true;
+        showHostOfflineStep(1);
         els.offlinePair.open = false;
         els.pinPane.hidden = false;
         els.pinDisplay.textContent = '------';
@@ -3531,7 +3760,15 @@
       els.verifyMismatchBtn.addEventListener('click', onVerifyMismatch);
       els.copyAnswerBtn.addEventListener('click', () => {
         const s = session;
-        if (s && s.answerCode) copyButtonAction(els.copyAnswerBtn, s.answerCode, 'Copied answer code', 'Could not copy — select the code and copy it manually');
+        if (s && s.answerCode) copyButtonAction(els.copyAnswerBtn, s.answerCode, 'Copied answer code', 'Could not copy — open the answer code and copy it manually');
+      });
+      els.shareAnswerBtn.addEventListener('click', () => {
+        const s = session;
+        if (s && s.answerCode) shareButtonAction(els.shareAnswerBtn, s.answerCode, 'answer code');
+      });
+      els.pasteOfferBtn.addEventListener('click', () => pasteIntoCodeBox(els.offerInput, els.joinError, () => els.joinForm.requestSubmit()));
+      els.offlineJoin.addEventListener('toggle', () => {
+        els.joinStepOffer.classList.toggle('offline-open', els.offlineJoin.open);
       });
 
       els.scanDialog.addEventListener('close', () => { if (scanner) stopScanner(); });
@@ -3541,8 +3778,22 @@
 
       els.copyOfferBtn.addEventListener('click', () => {
         const s = session;
-        if (s && s.offerCode) copyButtonAction(els.copyOfferBtn, s.offerCode, 'Copied offer code', 'Could not copy — select the code and copy it manually');
+        if (s && s.offerCode) copyButtonAction(els.copyOfferBtn, s.offerCode, 'Copied offer code', 'Could not copy — open the offer code and copy it manually');
       });
+      els.shareOfferBtn.addEventListener('click', () => {
+        const s = session;
+        if (s && s.offerCode) shareButtonAction(els.shareOfferBtn, s.offerCode, 'offer code');
+      });
+      els.nextOfflineBtn.addEventListener('click', () => {
+        const s = session;
+        if (!s || !s.offerCode || s.finished || s.answerApplied) return;
+        clearError(els.answerError, els.answerInput);
+        showHostOfflineStep(2);
+        requestAnimationFrame(() => { if (!els.answerPane.hidden) els.scanAnswerBtn.focus({ preventScroll: true }); });
+      });
+      els.backToOfferBtn.addEventListener('click', () => showHostOfflineStep(1));
+      els.pasteAnswerBtn.addEventListener('click', () => pasteIntoCodeBox(els.answerInput, els.answerError, () => els.answerForm.requestSubmit()));
+      els.offlineHostRestartBtn.addEventListener('click', restartOfflineHost);
       els.answerForm.addEventListener('submit', submitAnswer);
       els.answerInput.addEventListener('input', () => clearError(els.answerError, els.answerInput));
       els.scanAnswerBtn.addEventListener('click', () => openScanner('answer'));

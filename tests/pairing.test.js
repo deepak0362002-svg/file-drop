@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -58,8 +58,17 @@ async function newAppPage(context) {
 }
 
 async function openOfflineJoin(page) {
-  const summary = page.locator('#offlineJoin summary');
+  const summary = page.locator('#offlineJoin > summary');
   if (!(await page.locator('#offlineJoin').evaluate((node) => node.open))) await summary.click();
+}
+
+async function openOfflinePair(page) {
+  const summary = page.locator('#offlinePair > summary');
+  if (!(await page.locator('#offlinePair').evaluate((node) => node.open))) await summary.click();
+}
+
+async function currentStep(page, listSelector) {
+  return page.locator(`${listSelector} li[aria-current="step"]`).textContent();
 }
 
 before(async () => {
@@ -303,7 +312,7 @@ test('FD2 keeps the offer QR at least 280px wide without horizontal overflow on 
   await page.goto(PAGE_URL);
   await page.locator('#createBtn').click();
   await page.waitForFunction(() => document.querySelector('#offerCode').value.startsWith('FD2.'));
-  await page.locator('#offlinePair summary').click();
+  await page.locator('#offlinePair > summary').click();
   await page.waitForFunction(() => {
     const img = document.querySelector('#offerQr');
     return !img.hidden && img.complete && img.naturalWidth > 0;
@@ -410,9 +419,13 @@ async function runPhoneLaptopScenario(phoneBrowser) {
 
   await laptop.locator('#createBtn').click();
   await laptop.waitForFunction(() => document.querySelector('#offerCode').value.startsWith('FD2.'));
-  if (!(await laptop.locator('#offlinePair').evaluate((node) => node.open))) {
-    await laptop.locator('#offlinePair summary').click();
-  }
+  await openOfflinePair(laptop);
+  assert.equal(await laptop.locator('#offerPane').isVisible(), true, 'host starts on step 1: show offer');
+  assert.equal(await laptop.locator('#answerPane').isVisible(), false, 'host answer step stays hidden until Next');
+  assert.match(await currentStep(laptop, '#hostOfflineSteps'), /^1 /);
+  assert.match(await laptop.locator('.offline-wifi').first().textContent(), /same Wi-Fi or hotspot/i);
+  assert.equal(await laptop.locator('#copyOfferBtn').isEnabled(), true);
+  assert.equal(await laptop.locator('#shareOfferBtn').isEnabled(), true);
   const offerCode = await laptop.locator('#offerCode').inputValue();
   assert.match(offerCode, /^FD2\.[A-Za-z0-9_-]+$/);
   assert.ok(offerCode.length < 220, `offer code was ${offerCode.length} characters`);
@@ -420,25 +433,41 @@ async function runPhoneLaptopScenario(phoneBrowser) {
   const offerQr = await qrInfo(laptop, '#offerQr');
   assert.equal(offerQr.text, offerCode);
   assert.equal(offerQr.displayDecoded, offerCode, 'offer QR should scan at 280px');
-  assert.ok(offerQr.width >= 280, `offer QR was ${offerQr.width}px wide`);
-  assert.ok(offerQr.frameWidth >= 280, `offer QR frame was ${offerQr.frameWidth}px wide`);
+  assert.ok(offerQr.width >= 300, `offer QR was ${offerQr.width}px wide`);
+  assert.ok(offerQr.frameWidth >= 300, `offer QR frame was ${offerQr.frameWidth}px wide`);
   assert.equal(offerQr.scaleOk, true, 'offer QR geometry should match error-correction level L');
   assert.equal(offerQr.quietAllWhite, true, 'offer QR should have a 4-module white border');
   assert.equal(offerQr.finderStartsAtBorder, true, 'offer QR should start right after the 4-module border');
 
+  await laptop.locator('#nextOfflineBtn').click();
+  assert.equal(await laptop.locator('#offerPane').isVisible(), false, 'host shows one step at a time');
+  assert.equal(await laptop.locator('#answerPane').isVisible(), true);
+  assert.match(await currentStep(laptop, '#hostOfflineSteps'), /^2 /);
+  assert.equal(await laptop.locator('#scanAnswerBtn').isVisible(), true);
+  assert.equal(await laptop.locator('#pasteAnswerBtn').isVisible(), true);
+
   await phone.locator('#joinBtn').click();
   await openOfflineJoin(phone);
+  assert.equal(await phone.locator('#scanOfferBtn').isVisible(), true);
+  assert.equal(await phone.locator('#pasteOfferBtn').isVisible(), true);
+  assert.equal(await phone.locator('#pinInput').isVisible(), false, 'PIN entry hides while offline pairing is open');
+  assert.match(await currentStep(phone, '#guestOfflineSteps'), /^1 /);
   await phone.locator('#offerInput').fill(offerCode);
   await phone.locator('#submitJoin').click();
   await phone.waitForFunction(() => document.querySelector('#answerCode').value.startsWith('FD2.'));
   const answerCode = await phone.locator('#answerCode').inputValue();
   assert.match(answerCode, /^FD2\.[A-Za-z0-9_-]+$/);
   assert.ok(answerCode.length < 220, `answer code was ${answerCode.length} characters`);
+  assert.equal(await phone.locator('#joinStepOffer').isVisible(), false, 'guest moves to the answer step automatically');
+  assert.equal(await phone.locator('#joinStepAnswer').isVisible(), true);
+  assert.match(await currentStep(phone, '#guestAnswerSteps'), /^2 /);
+  assert.equal(await phone.locator('#copyAnswerBtn').isEnabled(), true);
+  assert.equal(await phone.locator('#shareAnswerBtn').isEnabled(), true);
 
   const answerQr = await qrInfo(phone, '#answerQr');
   assert.equal(answerQr.text, answerCode);
   assert.equal(answerQr.displayDecoded, answerCode, 'answer QR should scan at 280px');
-  assert.ok(answerQr.width >= 280, `answer QR was ${answerQr.width}px wide on the phone viewport`);
+  assert.ok(answerQr.width >= 300, `answer QR was ${answerQr.width}px wide on the phone viewport`);
   assert.equal(answerQr.scaleOk, true, 'answer QR geometry should match error-correction level L');
   assert.equal(answerQr.quietAllWhite, true, 'answer QR should have a 4-module white border');
   assert.equal(answerQr.finderStartsAtBorder, true, 'answer QR should start right after the 4-module border');
@@ -446,6 +475,8 @@ async function runPhoneLaptopScenario(phoneBrowser) {
 
   await laptop.locator('#answerInput').fill(answerCode);
   await laptop.locator('#connectBtn').click();
+  await laptop.waitForFunction(() => !document.querySelector('#hostConnectPane').hidden
+    && document.querySelector('#hostOfflineSteps li[aria-current="step"]').dataset.step === '3', null, { timeout: 10000 });
 
   await completeMatchCheck(laptop, phone);
 
@@ -477,5 +508,188 @@ test('Chrome connects a phone-emulated guest to a laptop host using FD2 codes, Q
     await runPhoneLaptopScenario(phoneBrowser);
   } finally {
     await phoneBrowser.close();
+  }
+});
+
+async function stubQrScanner(page, scannedCode) {
+  await page.evaluate((code) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 240;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const stream = canvas.captureStream(15);
+    navigator.mediaDevices.getUserMedia = async () => stream;
+    window.jsQR = () => ({ data: code });
+  }, scannedCode);
+}
+
+test('Offline scan buttons open the camera scanner and auto-advance after a good scan', { timeout: 60000 }, async () => {
+  const hostContext = await newAppContext({ viewport: { width: 1280, height: 900 } });
+  const guestContext = await newAppContext({ viewport: { width: 412, height: 860 }, isMobile: true, hasTouch: true });
+  const host = await newAppPage(hostContext);
+  const guest = await newAppPage(guestContext);
+  try {
+    await host.locator('#createBtn').click();
+    await host.waitForFunction(() => document.querySelector('#offerCode').value.startsWith('FD2.'));
+    await openOfflinePair(host);
+    const offerCode = await host.locator('#offerCode').inputValue();
+
+    await guest.locator('#joinBtn').click();
+    await openOfflineJoin(guest);
+    await guest.locator('#scanOfferBtn').click();
+    await guest.waitForFunction(() => document.querySelector('#scanDialog').open);
+    assert.equal(await guest.locator('#scanHeading').textContent(), 'Scan offer QR');
+    await guest.locator('#scanCloseBtn').click();
+
+    await stubQrScanner(guest, offerCode);
+    await guest.locator('#scanOfferBtn').click();
+    await guest.waitForFunction(() => !document.querySelector('#joinStepAnswer').hidden
+      && document.querySelector('#answerCode').value.startsWith('FD2.'), null, { timeout: 15000 });
+    assert.equal(await guest.locator('#joinStepOffer').isVisible(), false, 'a good offer scan moves straight to the answer step');
+    const answerCode = await guest.locator('#answerCode').inputValue();
+
+    await host.locator('#nextOfflineBtn').click();
+    await stubQrScanner(host, answerCode);
+    await host.locator('#scanAnswerBtn').click();
+    await completeMatchCheck(host, guest);
+  } finally {
+    await hostContext.close();
+    await guestContext.close();
+  }
+});
+
+test('Offline guest sees a clear reason after the timeout and Start again resets the scan step', { timeout: 30000 }, async () => {
+  const hostContext = await newAppContext({ viewport: { width: 1280, height: 900 } });
+  const guestContext = await newAppContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await guestContext.addInitScript(() => { window.FILE_DROP_OFFLINE_TIMEOUT_MS = 1200; });
+  const host = await newAppPage(hostContext);
+  const guest = await newAppPage(guestContext);
+  try {
+    await host.locator('#createBtn').click();
+    await host.waitForFunction(() => document.querySelector('#offerCode').value.startsWith('FD2.'));
+    const offerCode = await host.locator('#offerCode').inputValue();
+
+    await guest.locator('#joinBtn').click();
+    await openOfflineJoin(guest);
+    await guest.locator('#offerInput').fill(offerCode);
+    await guest.locator('#submitJoin').click();
+    await guest.waitForFunction(() => document.querySelector('#answerCode').value.startsWith('FD2.'));
+    await guest.waitForFunction(() => !document.querySelector('#joinStepError').hidden
+      && /timed out/i.test(document.querySelector('#joinStepError').textContent)
+      && /same Wi-Fi or hotspot/i.test(document.querySelector('#joinStepError').textContent), null, { timeout: 10000 });
+    assert.equal(await guest.locator('#startOverJoin').isVisible(), true);
+    assert.equal(await guest.locator('#startOverJoin').textContent(), 'Start again');
+
+    await guest.locator('#startOverJoin').click();
+    assert.equal(await guest.locator('#joinStepAnswer').isVisible(), false);
+    assert.equal(await guest.locator('#joinStepOffer').isVisible(), true);
+    assert.equal(await guest.locator('#offlineJoin').evaluate((node) => node.open), true);
+    assert.equal(await guest.locator('#joinStepError').isVisible(), false);
+    assert.match(await currentStep(guest, '#guestOfflineSteps'), /^1 /);
+    assert.equal(await guest.locator('#scanOfferBtn').isVisible(), true);
+  } finally {
+    await hostContext.close();
+    await guestContext.close();
+  }
+});
+
+test('Offline host shows a clear reason when connecting fails and Start again creates a fresh offer', { timeout: 30000 }, async () => {
+  const hostContext = await newAppContext({ viewport: { width: 1280, height: 900 } });
+  await hostContext.addInitScript(() => { window.FILE_DROP_OFFLINE_TIMEOUT_MS = 1500; });
+  const guestContext = await newAppContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const host = await newAppPage(hostContext);
+  const guest = await newAppPage(guestContext);
+  let guestClosed = false;
+  try {
+    await host.locator('#createBtn').click();
+    await host.waitForFunction(() => document.querySelector('#offerCode').value.startsWith('FD2.'));
+    await openOfflinePair(host);
+    const oldOffer = await host.locator('#offerCode').inputValue();
+
+    await guest.locator('#joinBtn').click();
+    await openOfflineJoin(guest);
+    await guest.locator('#offerInput').fill(oldOffer);
+    await guest.locator('#submitJoin').click();
+    await guest.waitForFunction(() => document.querySelector('#answerCode').value.startsWith('FD2.'));
+    const answerCode = await guest.locator('#answerCode').inputValue();
+    await guestContext.close();
+    guestClosed = true;
+
+    await host.locator('#nextOfflineBtn').click();
+    await host.locator('#answerInput').fill(answerCode);
+    await host.locator('#connectBtn').click();
+    await host.waitForFunction(() => !document.querySelector('#hostConnectPane').hidden
+      && document.querySelector('#hostOfflineSteps li[aria-current="step"]').dataset.step === '3', null, { timeout: 10000 });
+    await host.waitForFunction(() => !document.querySelector('#offlineHostError').hidden
+      && /timed out|connection failed/i.test(document.querySelector('#offlineHostError').textContent)
+      && /same Wi-Fi or hotspot/i.test(document.querySelector('#offlineHostError').textContent), null, { timeout: 10000 });
+    assert.equal(await host.locator('#offlineHostRestartBtn').isVisible(), true);
+    assert.equal(await host.locator('#offlineHostRestartBtn').textContent(), 'Start again');
+
+    await host.locator('#offlineHostRestartBtn').click();
+    await host.waitForFunction((oldCode) => {
+      const code = document.querySelector('#offerCode').value;
+      return code.startsWith('FD2.') && code !== oldCode && !document.querySelector('#nextOfflineBtn').disabled;
+    }, oldOffer, { timeout: 15000 });
+    assert.equal(await host.locator('#offlinePair').evaluate((node) => node.open), true);
+    assert.equal(await host.locator('#offerPane').isVisible(), true);
+    assert.equal(await host.locator('#answerPane').isVisible(), false);
+    assert.equal(await host.locator('#offlineHostError').isVisible(), false);
+    assert.match(await currentStep(host, '#hostOfflineSteps'), /^1 /);
+  } finally {
+    await hostContext.close();
+    if (!guestClosed) await guestContext.close();
+  }
+});
+
+test('Offline Copy, Share and Paste buttons move both codes between devices', { timeout: 60000 }, async () => {
+  const context = await newAppContext({ viewport: { width: 1280, height: 900 } });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: appServer.origin });
+  const host = await newAppPage(context);
+  const guest = await newAppPage(context);
+  try {
+    await host.locator('#createBtn').click();
+    await host.waitForFunction(() => document.querySelector('#offerCode').value.startsWith('FD2.'));
+    await openOfflinePair(host);
+    const offerCode = await host.locator('#offerCode').inputValue();
+
+    await host.evaluate(() => {
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: async (data) => { window.__shared = data; },
+      });
+    });
+    await host.locator('#shareOfferBtn').click();
+    assert.equal((await host.evaluate(() => window.__shared)).text, offerCode);
+    assert.equal(await host.locator('#shareOfferBtn').textContent(), 'Shared');
+    await guest.evaluate(() => {
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: async (data) => { window.__shared = data; },
+      });
+    });
+
+    await host.locator('#copyOfferBtn').click();
+    assert.equal(await host.evaluate(() => navigator.clipboard.readText()), offerCode);
+    assert.equal(await host.locator('#copyOfferBtn').textContent(), 'Copied');
+    await guest.locator('#joinBtn').click();
+    await openOfflineJoin(guest);
+    await guest.locator('#pasteOfferBtn').click();
+    await guest.waitForFunction(() => document.querySelector('#answerCode').value.startsWith('FD2.'), null, { timeout: 15000 });
+    assert.equal(await guest.locator('#joinStepAnswer').isVisible(), true, 'pasting a good offer code moves to the answer step');
+    const answerCode = await guest.locator('#answerCode').inputValue();
+
+    await guest.locator('#shareAnswerBtn').click();
+    assert.equal((await guest.evaluate(() => window.__shared)).text, answerCode);
+    await guest.locator('#copyAnswerBtn').click();
+    assert.equal(await guest.evaluate(() => navigator.clipboard.readText()), answerCode);
+
+    await host.locator('#nextOfflineBtn').click();
+    await host.locator('#pasteAnswerBtn').click();
+    await completeMatchCheck(host, guest);
+  } finally {
+    await context.close();
   }
 });

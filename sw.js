@@ -1,5 +1,5 @@
 /* File Drop service worker: precaches the app shell, QR libraries and icons so pairing works offline. */
-const CACHE = 'filedrop-v3';
+const CACHE = 'filedrop-v4';
 const ASSETS = [
   './',
   './index.html',

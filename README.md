@@ -5,7 +5,7 @@ Two browsers, one direct WebRTC link. Pair with a 6-digit PIN (relayed through a
 **Live site:** <https://deepak0362002-svg.github.io/file-drop/>  
 **Repository:** <https://github.com/deepak0362002-svg/file-drop>
 
-PIN pairing on the live site uses the Cloudflare Worker in `worker/`. Deploy it once (steps below) and put the printed URL in `SERVER_URL`; until then the live app still works with **Offline pairing**, and the PIN flow shows a clear "pairing server is down" message with Retry.
+PIN pairing on the live site uses the Cloudflare Worker in `worker/`, deployed at `https://file-drop-pairing.file-drop-worker.workers.dev` and set as `SERVER_URL` in `index.html`. If the Worker is unreachable, the PIN flow shows a clear "pairing server is down" message with Retry, and **Offline pairing** still works.
 
 ## Files
 
@@ -35,7 +35,11 @@ No file is fetched from a CDN at runtime.
 3. Device B taps **Join connection**, types the PIN (numeric keypad; it submits automatically after the 6th digit), and the app claims the PIN (`GET /api/pins/:pin/offer`), builds the `FD2.` answer, and posts it back (`POST /api/pins/:pin/answer`).
 4. Device A polls for the answer and applies it automatically; no copy/paste is needed. The Worker deletes the offer and answer as soon as the answer is collected.
 5. Once the WebRTC DataChannel opens, both screens show the same 4-digit check number, derived from both DTLS fingerprints. Nothing can be sent or received until **both** devices tap **Match**. **Doesn't match** disconnects both sides.
-6. The **Offline pairing** sections still work without the Worker: show/scan the `FD2.` QR or copy/paste the offer and answer codes by hand (same check-number gate applies). Old `FD1.` codes are rejected with a prompt to create fresh `FD2.` codes.
+6. **Offline pairing** works without the Worker and without internet, on both devices on the same Wi-Fi or hotspot. Both screens show one numbered step at a time (1 → 2 → 3):
+   - Device A opens **Offline pairing** and shows a large `FD2.` QR with **Copy code** and **Share code**, then taps **Next: scan their answer**.
+   - Device B opens **Join connection → Offline pairing**, taps **Scan offer QR** (or **Paste offer code**, or types the offer code). A good scan/paste moves straight to step 2, which shows a large answer QR with **Copy code** and **Share code**.
+   - Device A taps **Scan answer QR** (or **Paste code**). A good scan/paste moves straight to step 3 and connects.
+   - The same check-number gate applies. If pairing fails or takes over 20 seconds, both screens explain why (same Wi-Fi or hotspot) and offer **Start again**. Old `FD1.` codes are rejected with a prompt to create fresh `FD2.` codes.
 
 ### Relay API (Worker)
 
@@ -78,29 +82,17 @@ npx wrangler deploy
 Remove-Item .\dist -Recurse -Force
 ```
 
-`wrangler deploy` prints the live URL, for example `https://file-drop-pairing.<your-subdomain>.workers.dev` (Workers URLs are lowercase; if this is your first Worker, Cloudflare may ask you to pick a `workers.dev` subdomain in the dashboard).
+This repo is already deployed at `https://file-drop-pairing.file-drop-worker.workers.dev`, and `SERVER_URL` in `index.html` points at it (with the `window.FILE_DROP_SERVER_URL || ...` override kept so tests can inject a local relay). `wrangler deploy` prints the live URL; if you ever deploy under a different URL, update `SERVER_URL` in `index.html` and push:
 
-Then:
+```powershell
+cd C:\Users\deepa\OneDrive\Desktop\new
+npm test
+git add index.html README.md
+git commit -m "Point app at the deployed pairing Worker"
+git push
+```
 
-1. Open `index.html` and replace the placeholder in `SERVER_URL`:
-
-   ```js
-   const SERVER_URL = (window.FILE_DROP_SERVER_URL || 'https://file-drop-pairing.YOUR-SUBDOMAIN.workers.dev').replace(/\/+$/, '');
-   ```
-
-   with your printed Worker URL (keep the `window.FILE_DROP_SERVER_URL || ...` override so tests can inject a local relay).
-2. Commit and push so GitHub Pages publishes the change:
-
-   ```powershell
-   cd C:\Users\deepa\OneDrive\Desktop\new
-   npm test
-   git add index.html README.md
-   git commit -m "Point app at the deployed pairing Worker"
-   git push
-   ```
-
-   The service worker cache is `filedrop-v3`, so installed devices pick up the new version on the next online visit; reopen the app twice if needed.
-3. If you change `ALLOWED_ORIGINS` later, run `npx wrangler deploy` again in `worker\`.
+The service worker cache is `filedrop-v4`, so installed devices pick up the new version on the next online visit; reopen the app twice if needed. If you change `ALLOWED_ORIGINS` later, run `npx wrangler deploy` again in `worker\`.
 
 Local Worker test (optional): run `npx wrangler dev` in `worker\` (serves `http://localhost:8787`) and either temporarily set `SERVER_URL` to that URL or add `http://localhost:8080` to `ALLOWED_ORIGINS` and use the deployed Worker from a local app server.
 
@@ -133,7 +125,7 @@ git push
 
 GitHub Pages rebuilds automatically; allow about a minute. All app paths are relative (`./`), so the site also works from any subfolder. If you ever host it under a different origin, add that origin to `ALLOWED_ORIGINS` in `worker\wrangler.jsonc`, redeploy the Worker, and update the GitHub Pages source location.
 
-If you later change the app files and want installed devices to pick up the new version promptly, bump `CACHE` in `sw.js` (currently `filedrop-v3`). The fetch handler is network-first, so online visits refresh the cache anyway.
+If you later change the app files and want installed devices to pick up the new version promptly, bump `CACHE` in `sw.js` (currently `filedrop-v4`). The fetch handler is network-first, so online visits refresh the cache anyway.
 
 ## Install it as an app (PWA)
 
@@ -175,7 +167,7 @@ npm test
 
 `npm test` runs every `tests/*.test.js` file:
 
-- **Codec/QR/offline** (`tests/pairing.test.js`): `FD2.` encode → decode → rebuilt SDP for IPv4, IPv6 and mDNS candidates; binary layout and limits; candidate filtering and the three-candidate cap; old `FD1.` and malformed-code errors; check-number derivation; QR size/level/border/content; a real WebRTC connection plus two-way text/file transfer via offline codes between a laptop Chrome process and a Pixel 7 phone-emulated Chrome process, including the Match gate.
+- **Codec/QR/offline** (`tests/pairing.test.js`): `FD2.` encode → decode → rebuilt SDP for IPv4, IPv6 and mDNS candidates; binary layout and limits; candidate filtering and the three-candidate cap; old `FD1.` and malformed-code errors; check-number derivation; QR size/level/border/content; the numbered offline wizard (one pane per step, scan auto-advance, Copy/Share/Paste); 20-second timeout, clear reason and **Start again** on both host and guest; a real WebRTC connection plus two-way text/file transfer via offline codes between a laptop Chrome process and a Pixel 7 phone-emulated Chrome process, including the Match gate.
 - **PIN pairing in the browser** (`tests/pin.test.js`): two-browser PIN pairing with automatic answer delivery, transfer gated on both sides tapping Match, text and file transfer; **Doesn't match** disconnect; wrong PIN, already-used PIN, expired PIN and recovery via Retry; Worker-down recovery that keeps the same PIN; offline guest error and Retry. A local Node relay (same `RelayCore` as the Worker) stands in for Cloudflare.
 - **Relay logic** (`tests/worker.test.js`): PIN randomness/format/leading zeros/uniqueness, one joiner, one-time answer collection and deletion, 5-minute expiry plus alarm cleanup, per-IP and global guess limits with reset, origin allowlist/CORS, payload validation.
 
