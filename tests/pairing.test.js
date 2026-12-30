@@ -1,0 +1,481 @@
+'use strict';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { chromium, devices } = require('playwright');
+const { startRelayServer, startAppServer } = require('./helpers/relay-server');
+
+let PAGE_URL = '';
+let relay = null;
+let appServer = null;
+
+const FP_1 = Array.from({ length: 32 }, (_, i) => i + 1);
+const FP_2 = Array.from({ length: 32 }, (_, i) => 0xa0 + i);
+const hex = (bytes) => bytes.map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(':');
+
+function makeSdp({ ufrag = 'Ab+9', pwd = 'pwd0123456789abcdefghijk', setup = 'actpass', fp = FP_1, candidates = [] } = {}) {
+  return [
+    'v=0',
+    'o=- 1234567890 2 IN IP4 127.0.0.1',
+    's=-',
+    't=0 0',
+    'a=group:BUNDLE 0',
+    'a=extmap-allow-mixed',
+    'a=msid-semantic: WMS',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    'c=IN IP4 0.0.0.0',
+    ...candidates,
+    `a=ice-ufrag:${ufrag}`,
+    `a=ice-pwd:${pwd}`,
+    'a=ice-options:trickle',
+    `a=fingerprint:sha-256 ${hex(fp)}`,
+    `a=setup:${setup}`,
+    'a=mid:0',
+    'a=sctp-port:5000',
+    'a=max-message-size:262144',
+    '',
+  ].join('\r\n');
+}
+
+function candidate(addr, port, extra = '') {
+  return `a=candidate:1234 1 udp 2122260223 ${addr} ${port} typ host generation 0${extra ? ` ${extra}` : ''}`;
+}
+
+let browser;
+let codecContext;
+let codecPage;
+
+async function newAppContext(options = {}, relayUrl = relay.url) {
+  const context = await browser.newContext(options);
+  await context.addInitScript((url) => { window.FILE_DROP_SERVER_URL = url; }, relayUrl);
+  return context;
+}
+
+async function newAppPage(context) {
+  const page = await context.newPage();
+  await page.goto(PAGE_URL);
+  return page;
+}
+
+async function openOfflineJoin(page) {
+  const summary = page.locator('#offlineJoin summary');
+  if (!(await page.locator('#offlineJoin').evaluate((node) => node.open))) await summary.click();
+}
+
+before(async () => {
+  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  appServer = await startAppServer();
+  relay = await startRelayServer({ allowedOrigins: [appServer.origin] });
+  PAGE_URL = appServer.url;
+  codecContext = await newAppContext();
+  codecPage = await newAppPage(codecContext);
+});
+
+after(async () => {
+  await codecContext.close();
+  await browser.close();
+  await relay.close();
+  await appServer.close();
+});
+
+function callCodec(method, ...args) {
+  return codecPage.evaluate(({ method, args }) => {
+    if (!window.FileDropCodec) throw new Error('FileDropCodec is not available');
+    return window.FileDropCodec[method](...args);
+  }, { method, args });
+}
+
+test('FD2 encodes, decodes and rebuilds an offer with an IPv4 host candidate', async () => {
+  const sdp = makeSdp({
+    candidates: [
+      candidate('192.168.1.42', 51000, 'network-cost 999'),
+      'a=candidate:99 1 tcp 2122260223 192.168.1.42 9 typ host tcptype active generation 0',
+      'a=candidate:98 1 udp 1686052607 203.0.113.5 51000 typ srflx raddr 192.168.1.42 rport 51000 generation 0',
+      'a=candidate:97 1 udp 41885439 198.51.100.9 3478 typ relay raddr 203.0.113.5 rport 51000 generation 0',
+    ],
+  });
+
+  const code = await callCodec('encodeSignal', 'offer', sdp);
+  assert.match(code, /^FD2\.[A-Za-z0-9_-]+$/);
+  assert.ok(code.length < 220, `offer code was ${code.length} characters`);
+
+  const sig = await callCodec('decodeSignal', code, 'offer');
+  assert.equal(sig.type, 'offer');
+  assert.equal(sig.ufrag, 'Ab+9');
+  assert.equal(sig.pwd, 'pwd0123456789abcdefghijk');
+  assert.equal(sig.setup, 'actpass');
+  assert.equal(sig.candidates.length, 1);
+  assert.deepEqual(sig.candidates.map((c) => [c.kind, c.address, c.port]), [[4, '192.168.1.42', 51000]]);
+
+  const rebuilt = sig.sdp;
+  assert.match(rebuilt, /^v=0\r\n/);
+  assert.match(rebuilt, /m=application 9 UDP\/DTLS\/SCTP webrtc-datachannel\r\n/);
+  assert.match(rebuilt, /a=ice-ufrag:Ab\+9\r\n/);
+  assert.match(rebuilt, /a=ice-pwd:pwd0123456789abcdefghijk\r\n/);
+  assert.ok(rebuilt.includes(`a=fingerprint:sha-256 ${hex(FP_1)}\r\n`));
+  assert.match(rebuilt, /a=setup:actpass\r\n/);
+  assert.match(rebuilt, /a=mid:0\r\n/);
+  assert.match(rebuilt, /a=sctp-port:5000\r\n/);
+  assert.ok(rebuilt.includes('a=candidate:1 1 udp 2122260223 192.168.1.42 51000 typ host generation 0\r\n'));
+  assert.doesNotMatch(rebuilt, /tcp|srflx|relay|203\.0\.113\.5|198\.51\.100\.9/i);
+
+  const again = await callCodec('encodeSignal', 'offer', rebuilt);
+  assert.equal(again, code);
+});
+
+test('FD2 encodes, decodes and rebuilds an answer with IPv6 host candidates', async () => {
+  const sdp = makeSdp({
+    ufrag: 'v6Offr',
+    pwd: 'v6-password-0123456789abcd',
+    setup: 'active',
+    fp: FP_2,
+    candidates: [
+      'a=candidate:7 1 udp 2122260223 2001:0db8:0000:0000:0000:0000:0000:0001 52000 typ host generation 0',
+      'a=candidate:8 1 udp 2122260223 fe80:0:0:0:0:0:0:2 52001 typ host generation 0',
+    ],
+  });
+
+  const code = await callCodec('encodeSignal', 'answer', sdp);
+  assert.match(code, /^FD2\.[A-Za-z0-9_-]+$/);
+  assert.ok(code.length < 220, `answer code was ${code.length} characters`);
+
+  const sig = await callCodec('decodeSignal', code, 'answer');
+  assert.equal(sig.type, 'answer');
+  assert.equal(sig.setup, 'active');
+  assert.equal(sig.candidates.length, 2);
+  assert.deepEqual(sig.candidates.map((c) => [c.kind, c.address, c.port]), [
+    [6, '2001:db8::1', 52000],
+    [6, 'fe80::2', 52001],
+  ]);
+
+  const rebuilt = sig.sdp;
+  assert.ok(rebuilt.includes(`a=fingerprint:sha-256 ${hex(FP_2)}\r\n`));
+  assert.match(rebuilt, /a=setup:active\r\n/);
+  assert.ok(rebuilt.includes('a=candidate:1 1 udp 2122260223 2001:db8::1 52000 typ host generation 0\r\n'));
+  assert.ok(rebuilt.includes('a=candidate:2 1 udp 2122260223 fe80::2 52001 typ host generation 0\r\n'));
+  assert.equal(await callCodec('encodeSignal', 'answer', rebuilt), code);
+});
+
+test('FD2 packs mDNS candidates as raw UUID bytes in a binary payload', async () => {
+  const ufrag = 'u4x+';
+  const pwd = 'pwd0123456789abcdefghijk';
+  const setup = 'actpass';
+  const uuids = [
+    ['123e4567-e89b-12d3-a456-426614174000', 53000, '123e4567-e89b-12d3-a456-426614174000.local'],
+    ['abcdef01-2345-6789-abcd-ef0123456789', 53001, 'ABCDEF01-2345-6789-ABCD-EF0123456789.local'],
+  ];
+  const sdp = makeSdp({
+    ufrag,
+    pwd,
+    setup,
+    candidates: uuids.map(([, port, local]) => candidate(local, port)),
+  });
+
+  const code = await callCodec('encodeSignal', 'offer', sdp);
+  assert.match(code, /^FD2\.[A-Za-z0-9_-]+$/);
+  assert.ok(code.length < 220, `mDNS offer code was ${code.length} characters`);
+
+  const payload = Buffer.from(code.slice(4), 'base64url');
+  const expected = Buffer.concat([
+    Buffer.from([2, 0]),
+    Buffer.from([ufrag.length]), Buffer.from(ufrag, 'ascii'),
+    Buffer.from([pwd.length]), Buffer.from(pwd, 'ascii'),
+    Buffer.from([setup.length]), Buffer.from(setup, 'ascii'),
+    Buffer.from(FP_1),
+    Buffer.from([uuids.length]),
+    ...uuids.flatMap(([uuid, port]) => [
+      Buffer.from([2]),
+      Buffer.from(uuid.replace(/-/g, ''), 'hex'),
+      Buffer.from([port >> 8, port & 0xff]),
+    ]),
+  ]);
+  assert.deepEqual(payload, expected);
+
+  const sig = await callCodec('decodeSignal', code, 'offer');
+  assert.deepEqual(sig.candidates.map((c) => [c.kind, c.address, c.port]), uuids.map(([, port, local]) => [2, local.toLowerCase(), port]));
+  const rebuilt = sig.sdp;
+  assert.ok(rebuilt.includes('a=candidate:1 1 udp 2122260223 123e4567-e89b-12d3-a456-426614174000.local 53000 typ host generation 0\r\n'));
+  assert.ok(rebuilt.includes('a=candidate:2 1 udp 2122260223 abcdef01-2345-6789-abcd-ef0123456789.local 53001 typ host generation 0\r\n'));
+  assert.equal(await callCodec('encodeSignal', 'offer', rebuilt), code);
+});
+
+test('FD2 keeps only the first three UDP host candidates and drops other candidate kinds', async () => {
+  const sdp = makeSdp({
+    candidates: [
+      candidate('10.0.0.1', 50001),
+      'a=candidate:2 1 udp 2122260223 10.0.0.2 50002 typ host generation 0',
+      'a=candidate:3 1 udp 2122260223 10.0.0.3 50003 typ srflx raddr 10.0.0.3 rport 50003',
+      'a=candidate:4 1 tcp 2122260223 10.0.0.4 50004 typ host tcptype active',
+      'a=candidate:5 1 udp 2122260223 10.0.0.5 50005 typ host generation 0',
+      'a=candidate:6 1 udp 2122260223 10.0.0.6 50006 typ relay raddr 10.0.0.6 rport 50006',
+      'a=candidate:7 1 udp 2122260223 10.0.0.7 50007 typ host generation 0',
+    ],
+  });
+
+  const code = await callCodec('encodeSignal', 'offer', sdp);
+  const sig = await callCodec('decodeSignal', code, 'offer');
+  assert.deepEqual(sig.candidates.map((c) => c.address), ['10.0.0.1', '10.0.0.2', '10.0.0.5']);
+  assert.ok(code.length < 220, `3-candidate offer code was ${code.length} characters`);
+  assert.doesNotMatch(sig.sdp, /10\.0\.0\.(3|4|6|7)\b/);
+});
+
+test('FD2 rejects old FD1 codes and invalid or incompatible codes with clear errors', async () => {
+  await assert.rejects(
+    () => callCodec('decodeSignal', 'FD1.AAAAAAAAAAAAAA', 'offer'),
+    (error) => /old FD1 code/i.test(error.message) && /FD2/.test(error.message),
+  );
+  await assert.rejects(
+    () => callCodec('decodeSignal', 'not-a-file-drop-code', 'offer'),
+    (error) => /isn't a File Drop code/i.test(error.message) && /FD2/.test(error.message),
+  );
+
+  const offerCode = await callCodec('encodeSignal', 'offer', makeSdp({ candidates: [candidate('192.168.1.42', 51000)] }));
+  await assert.rejects(
+    () => callCodec('decodeSignal', offerCode, 'answer'),
+    /offer code/i,
+  );
+  await assert.rejects(
+    () => callCodec('decodeSignal', 'FD2.!!!!', 'offer'),
+    /damaged or incomplete/i,
+  );
+  await assert.rejects(
+    () => callCodec('decodeSignal', offerCode.slice(0, Math.floor(offerCode.length / 2)), 'offer'),
+    /damaged or incomplete/i,
+  );
+
+  const valid = Buffer.from(offerCode.slice(4), 'base64url');
+  const makeCode = (bytes) => `FD2.${Buffer.from(bytes).toString('base64url')}`;
+
+  const wrongVersion = Buffer.from(valid);
+  wrongVersion[0] = 3;
+  await assert.rejects(() => callCodec('decodeSignal', makeCode(wrongVersion), 'offer'), /version/i);
+
+  const tooMany = Buffer.from([2, 0, 1, 0x41, 1, 0x42, 1, 0x43, ...FP_1, 4, 4, 1, 2, 3, 4, 0x13, 0x88, 4, 1, 2, 3, 5, 0x13, 0x89, 4, 1, 2, 3, 6, 0x13, 0x8a, 4, 1, 2, 3, 7, 0x13, 0x8b]);
+  await assert.rejects(() => callCodec('decodeSignal', makeCode(tooMany), 'offer'), /damaged or incomplete/i);
+
+  const trailing = Buffer.from([...valid, 0]);
+  await assert.rejects(() => callCodec('decodeSignal', makeCode(trailing), 'offer'), /damaged or incomplete/i);
+
+  const badSetup = Buffer.from([2, 1, 1, 0x41, 1, 0x42, 7, ...Buffer.from('actpass'), ...FP_1, 0]);
+  await assert.rejects(() => callCodec('decodeSignal', makeCode(badSetup), 'answer'), /damaged or incomplete/i);
+});
+
+test('Check number is 4 digits, uses both fingerprints, and does not depend on device order', async () => {
+  const result = await codecPage.evaluate(() => {
+    const fpA = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+    const fpB = Uint8Array.from({ length: 32 }, (_, i) => 0xa0 + i);
+    const check = window.FileDropCodec.computeCheckNumber;
+    return { ab: check(fpA, fpB), ba: check(fpB, fpA), aa: check(fpA, fpA), bb: check(fpB, fpB) };
+  });
+  assert.match(result.ab, /^\d{4}$/);
+  assert.equal(result.ab, result.ba);
+  assert.notEqual(result.ab, result.aa);
+  assert.notEqual(result.aa, result.bb);
+});
+
+test('Join dialog shows clear old-FD1 and damaged-code errors without starting a session', { timeout: 30000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  await page.goto(PAGE_URL);
+  await page.locator('#joinBtn').click();
+  await openOfflineJoin(page);
+
+  await page.locator('#offerInput').fill('FD1.AAAAAAAAAAAAAA');
+  await page.locator('#submitJoin').click();
+  const oldError = await page.locator('#joinError');
+  assert.equal(await oldError.isVisible(), true);
+  assert.match(await oldError.textContent(), /old FD1 code/i);
+  assert.match(await oldError.textContent(), /FD2/);
+  assert.equal(await page.locator('#joinStepOffer').isVisible(), true);
+
+  await page.locator('#offerInput').fill('FD2.!!!!');
+  await page.locator('#submitJoin').click();
+  assert.equal(await oldError.isVisible(), true);
+  assert.match(await oldError.textContent(), /damaged or incomplete/i);
+  assert.equal(await page.locator('#joinStepOffer').isVisible(), true);
+  assert.equal(await page.locator('#submitJoin').isEnabled(), true);
+  await context.close();
+});
+
+test('FD2 keeps the offer QR at least 280px wide without horizontal overflow on a 320px phone', { timeout: 30000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto(PAGE_URL);
+  await page.locator('#createBtn').click();
+  await page.waitForFunction(() => document.querySelector('#offerCode').value.startsWith('FD2.'));
+  await page.locator('#offlinePair summary').click();
+  await page.waitForFunction(() => {
+    const img = document.querySelector('#offerQr');
+    return !img.hidden && img.complete && img.naturalWidth > 0;
+  });
+  const layout = await page.evaluate(() => {
+    const img = document.querySelector('#offerQr');
+    return {
+      qrWidth: img.getBoundingClientRect().width,
+      frameWidth: img.parentElement.getBoundingClientRect().width,
+      viewportWidth: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    };
+  });
+  assert.ok(layout.qrWidth >= 280, `QR was ${layout.qrWidth}px wide at 320px viewport`);
+  assert.ok(layout.frameWidth >= 280, `QR frame was ${layout.frameWidth}px wide at 320px viewport`);
+  assert.ok(layout.scrollWidth <= layout.viewportWidth, `page scrolled horizontally: ${layout.scrollWidth} > ${layout.viewportWidth}`);
+  await context.close();
+});
+
+async function completeMatchCheck(laptop, phone) {
+  for (const page of [laptop, phone]) {
+    await page.waitForFunction(() => !document.querySelector('#verifyPanel').hidden
+      && /^\d{4}$/.test(document.querySelector('#checkNumber').textContent), null, { timeout: 20000 });
+  }
+  const laptopCheck = await laptop.locator('#checkNumber').textContent();
+  const phoneCheck = await phone.locator('#checkNumber').textContent();
+  assert.equal(laptopCheck, phoneCheck, 'both screens should show the same check number');
+  assert.equal(await laptop.locator('#transferGrid').isVisible(), false, 'transfer stays hidden before Match');
+  assert.equal(await laptop.locator('#sendBtn').isDisabled(), true, 'sending stays disabled before Match');
+  await laptop.locator('#verifyMatchBtn').click();
+  await phone.locator('#verifyMatchBtn').click();
+  for (const page of [laptop, phone]) {
+    await page.waitForFunction(() => document.querySelector('#connectionText').textContent === 'Connected'
+      && !document.querySelector('#transferGrid').hidden, null, { timeout: 20000 });
+  }
+  assert.equal(await laptop.locator('#verifyPanel').isVisible(), false);
+  assert.equal(await phone.locator('#verifyPanel').isVisible(), false);
+}
+
+async function runPhoneLaptopScenario(phoneBrowser) {
+  const laptopContext = await newAppContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
+  const phoneContext = await phoneBrowser.newContext({ ...devices['Pixel 7'] });
+  await phoneContext.addInitScript((url) => { window.FILE_DROP_SERVER_URL = url; }, relay.url);
+  const laptop = await laptopContext.newPage();
+  const phone = await phoneContext.newPage();
+  const errors = [];
+  for (const [label, page] of [['laptop', laptop], ['phone', phone]]) {
+    page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(`${label} console: ${message.text()}`);
+    });
+    await page.goto(PAGE_URL);
+  }
+
+  const qrInfo = async (page, imgSelector) => {
+    await page.waitForFunction((selector) => {
+      const img = document.querySelector(selector);
+      return img && !img.hidden && img.complete && img.naturalWidth > 0;
+    }, imgSelector);
+    return page.evaluate((selector) => {
+      const img = document.querySelector(selector);
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const decoded = self.jsQR(pixels.data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' });
+      const probe = self.qrcode(0, 'L');
+      probe.addData(decoded.data);
+      probe.make();
+      const totalModules = probe.getModuleCount() + 8;
+      const scale = img.naturalWidth / totalModules;
+      const scaleOk = Number.isInteger(scale) && scale > 0;
+      const border = 4 * scale;
+      let quietAllWhite = scaleOk;
+      for (let y = 0; y < canvas.height && quietAllWhite; y += 1) {
+        for (let x = 0; x < canvas.width; x += 1) {
+          if (x >= border && y >= border && x < canvas.width - border && y < canvas.height - border) continue;
+          const i = (y * canvas.width + x) * 4;
+          if (pixels.data[i] < 250 || pixels.data[i + 1] < 250 || pixels.data[i + 2] < 250) { quietAllWhite = false; break; }
+        }
+      }
+      const firstModule = ctx.getImageData(border, border, 1, 1).data;
+      const shownCanvas = document.createElement('canvas');
+      shownCanvas.width = 280;
+      shownCanvas.height = 280;
+      const shownCtx = shownCanvas.getContext('2d', { willReadFrequently: true });
+      shownCtx.drawImage(img, 0, 0, 280, 280);
+      const shownPixels = shownCtx.getImageData(0, 0, 280, 280);
+      const shownDecoded = self.jsQR(shownPixels.data, 280, 280, { inversionAttempts: 'dontInvert' });
+      return {
+        text: decoded && decoded.data,
+        displayDecoded: shownDecoded && shownDecoded.data,
+        width: img.getBoundingClientRect().width,
+        frameWidth: img.parentElement.getBoundingClientRect().width,
+        naturalWidth: img.naturalWidth,
+        scaleOk,
+        quietAllWhite,
+        finderStartsAtBorder: firstModule[0] < 5 && firstModule[1] < 5 && firstModule[2] < 5,
+      };
+    }, imgSelector);
+  };
+
+  await laptop.locator('#createBtn').click();
+  await laptop.waitForFunction(() => document.querySelector('#offerCode').value.startsWith('FD2.'));
+  if (!(await laptop.locator('#offlinePair').evaluate((node) => node.open))) {
+    await laptop.locator('#offlinePair summary').click();
+  }
+  const offerCode = await laptop.locator('#offerCode').inputValue();
+  assert.match(offerCode, /^FD2\.[A-Za-z0-9_-]+$/);
+  assert.ok(offerCode.length < 220, `offer code was ${offerCode.length} characters`);
+
+  const offerQr = await qrInfo(laptop, '#offerQr');
+  assert.equal(offerQr.text, offerCode);
+  assert.equal(offerQr.displayDecoded, offerCode, 'offer QR should scan at 280px');
+  assert.ok(offerQr.width >= 280, `offer QR was ${offerQr.width}px wide`);
+  assert.ok(offerQr.frameWidth >= 280, `offer QR frame was ${offerQr.frameWidth}px wide`);
+  assert.equal(offerQr.scaleOk, true, 'offer QR geometry should match error-correction level L');
+  assert.equal(offerQr.quietAllWhite, true, 'offer QR should have a 4-module white border');
+  assert.equal(offerQr.finderStartsAtBorder, true, 'offer QR should start right after the 4-module border');
+
+  await phone.locator('#joinBtn').click();
+  await openOfflineJoin(phone);
+  await phone.locator('#offerInput').fill(offerCode);
+  await phone.locator('#submitJoin').click();
+  await phone.waitForFunction(() => document.querySelector('#answerCode').value.startsWith('FD2.'));
+  const answerCode = await phone.locator('#answerCode').inputValue();
+  assert.match(answerCode, /^FD2\.[A-Za-z0-9_-]+$/);
+  assert.ok(answerCode.length < 220, `answer code was ${answerCode.length} characters`);
+
+  const answerQr = await qrInfo(phone, '#answerQr');
+  assert.equal(answerQr.text, answerCode);
+  assert.equal(answerQr.displayDecoded, answerCode, 'answer QR should scan at 280px');
+  assert.ok(answerQr.width >= 280, `answer QR was ${answerQr.width}px wide on the phone viewport`);
+  assert.equal(answerQr.scaleOk, true, 'answer QR geometry should match error-correction level L');
+  assert.equal(answerQr.quietAllWhite, true, 'answer QR should have a 4-module white border');
+  assert.equal(answerQr.finderStartsAtBorder, true, 'answer QR should start right after the 4-module border');
+  assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+  await laptop.locator('#answerInput').fill(answerCode);
+  await laptop.locator('#connectBtn').click();
+
+  await completeMatchCheck(laptop, phone);
+
+  await laptop.locator('#messageInput').fill('hello from the laptop');
+  await laptop.locator('#sendBtn').click();
+  await phone.waitForFunction(() => document.querySelector('#receivedList').textContent.includes('hello from the laptop'));
+
+  await phone.locator('#fileInput').setInputFiles({
+    name: 'phone-note.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('sent from the phone over the data channel\n'),
+  });
+  await phone.locator('#sendBtn').click();
+  await laptop.waitForFunction(() => document.querySelector('#receivedList').textContent.includes('phone-note.txt') && document.querySelector('.download-link'));
+  const receivedText = await laptop.evaluate(async () => {
+    const href = document.querySelector('.download-link').getAttribute('href');
+    return (await fetch(href)).text();
+  });
+  assert.equal(receivedText, 'sent from the phone over the data channel\n');
+
+  assert.deepEqual(errors, []);
+  await laptopContext.close();
+  await phoneContext.close();
+}
+
+test('Chrome connects a phone-emulated guest to a laptop host using FD2 codes, QR, and a real data channel', { timeout: 60000 }, async () => {
+  const phoneBrowser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    await runPhoneLaptopScenario(phoneBrowser);
+  } finally {
+    await phoneBrowser.close();
+  }
+});
